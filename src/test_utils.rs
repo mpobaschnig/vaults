@@ -20,6 +20,14 @@
 /// Initializes GTK for testing, registers all types, and loads the compiled resources.
 /// This function should be called once per test process before creating any GTK widgets.
 pub fn init_gtk() {
+    // Tests may run without a D-Bus session bus (e.g. headless CI), where
+    // the default dconf backend cannot commit writes. The memory backend
+    // keeps writes in-process and must be selected before GTK
+    // initialization.
+    if std::env::var_os("GSETTINGS_BACKEND").is_none() {
+        unsafe { std::env::set_var("GSETTINGS_BACKEND", "memory") };
+    }
+
     gtk::init().expect("Failed to initialize GTK");
     gtk::test_register_all_types();
 
