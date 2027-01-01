@@ -48,6 +48,9 @@ jobs:
           fi
           export GDK_BACKEND=wayland
           export XDG_SESSION_TYPE=wayland
+          # No D-Bus session bus in the container, so the dconf backend
+          # cannot commit writes. Use the in-process memory backend.
+          export GSETTINGS_BACKEND=memory
           cargo test
       - name: Stop Weston
         if: always()

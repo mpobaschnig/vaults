@@ -1,2 +1,8 @@
 [registry]
 global-min-publish-age = "7 days"
+
+[env]
+# Tests may run without a D-Bus session bus (e.g. headless CI), where the
+# default dconf backend silently drops writes. The in-process memory backend
+# keeps writes readable within the test process.
+GSETTINGS_BACKEND = "memory"
