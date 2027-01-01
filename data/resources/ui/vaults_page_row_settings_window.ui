@@ -123,6 +123,17 @@
                                     <property name="subtitle" translatable="yes">Automatically lock when screen is locked and screen saver is activated</property>
                                   </object>
                                 </child>
+                                <child>
+                                  <object class="AdwActionRow" id="change_password_row">
+                                    <property name="title" translatable="yes">Change Password</property>
+                                    <property name="activatable">True</property>
+                                    <child type="suffix">
+                                      <object class="GtkImage">
+                                        <property name="icon-name">go-next-symbolic</property>
+                                      </object>
+                                    </child>
+                                  </object>
+                                </child>
                               </object>
                             </child>
                           </object>
