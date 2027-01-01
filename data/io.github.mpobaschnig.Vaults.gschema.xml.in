@@ -56,5 +56,10 @@
             <summary>Show window if host libraries might be missing</summary>
             <description>Show window if host libraries might be missing</description>
         </key>
+        <key name="show-post-creation-notice" type="b">
+            <default>true</default>
+            <summary>Show post-creation notices</summary>
+            <description>Show guidance provided after creating a vault</description>
+        </key>
     </schema>
 </schemalist>

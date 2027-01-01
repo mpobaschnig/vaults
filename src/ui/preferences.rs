@@ -40,6 +40,8 @@ mod imp {
         #[template_child]
         pub show_missing_libs_window_switch_row: TemplateChild<adw::SwitchRow>,
         #[template_child]
+        pub show_post_creation_notice_switch_row: TemplateChild<adw::SwitchRow>,
+        #[template_child]
         pub encrypted_data_directory_entry_row: TemplateChild<adw::EntryRow>,
         #[template_child]
         pub encrypted_data_directory_button: TemplateChild<gtk::Button>,
@@ -76,6 +78,7 @@ mod imp {
         fn new() -> Self {
             Self {
                 show_missing_libs_window_switch_row: TemplateChild::default(),
+                show_post_creation_notice_switch_row: TemplateChild::default(),
                 encrypted_data_directory_entry_row: TemplateChild::default(),
                 encrypted_data_directory_button: TemplateChild::default(),
                 mount_directory_entry_row: TemplateChild::default(),
@@ -161,6 +164,15 @@ impl VaultsSettingsWindow {
             .bind(
                 "show-missing-libs-window",
                 &self.imp().show_missing_libs_window_switch_row.get(),
+                "active",
+            )
+            .build();
+
+        self.imp()
+            .settings
+            .bind(
+                "show-post-creation-notice",
+                &self.imp().show_post_creation_notice_switch_row.get(),
                 "active",
             )
             .build();
@@ -319,5 +331,59 @@ impl VaultsSettingsWindow {
                 );
             }
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::VaultsSettingsWindow;
+    use crate::{config::APP_ID, test_utils};
+    use adw::subclass::prelude::ObjectSubclassIsExt;
+    use gtk::gio::Settings;
+    use gtk::gio::prelude::SettingsExt;
+
+    #[gtk::test]
+    fn post_creation_notice_can_be_reenabled_in_global_settings() {
+        test_utils::init_gtk();
+        let settings = Settings::new(APP_ID);
+        let previous_value = settings.boolean("show-post-creation-notice");
+        settings
+            .set_boolean("show-post-creation-notice", false)
+            .expect("setting should be writable");
+
+        let window = VaultsSettingsWindow::new();
+        let switch = &window.imp().show_post_creation_notice_switch_row;
+        assert!(!switch.is_active());
+
+        switch.set_active(true);
+        assert!(settings.boolean("show-post-creation-notice"));
+        drop(window);
+
+        let reopened_window = VaultsSettingsWindow::new();
+        assert!(
+            reopened_window
+                .imp()
+                .show_post_creation_notice_switch_row
+                .is_active()
+        );
+
+        reopened_window
+            .imp()
+            .show_post_creation_notice_switch_row
+            .set_active(false);
+        assert!(!settings.boolean("show-post-creation-notice"));
+        drop(reopened_window);
+
+        let reopened_window = VaultsSettingsWindow::new();
+        assert!(
+            !reopened_window
+                .imp()
+                .show_post_creation_notice_switch_row
+                .is_active()
+        );
+
+        settings
+            .set_boolean("show-post-creation-notice", previous_value)
+            .expect("setting should be restorable");
     }
 }

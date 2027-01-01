@@ -46,6 +46,12 @@
                                     <property name="title" translatable="yes">Show notifications about missing dependencies</property>
                                   </object>
                                 </child>
+                                <child>
+                                  <object class="AdwSwitchRow" id="show_post_creation_notice_switch_row">
+                                    <property name="title" translatable="yes">Show post-creation notices</property>
+                                    <property name="subtitle" translatable="yes">Show guidance after creating a vault</property>
+                                  </object>
+                                </child>
                               </object>
                             </child>
                             <child>

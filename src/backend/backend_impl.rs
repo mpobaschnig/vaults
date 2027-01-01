@@ -23,6 +23,15 @@ use crate::vault_config::VaultConfig;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt::Debug;
 
+/// Localized content for a message shown after a backend creates a vault.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostCreationNotice {
+    /// The notice window title.
+    pub title: String,
+    /// The notice message body.
+    pub body: String,
+}
+
 /// Trait defining the interface for encryption backends.
 /// Implementations provide the core functionality for initializing, opening, and closing encrypted vaults.
 pub trait BackendImpl: Debug + Send + Sync {
@@ -91,6 +100,14 @@ pub trait BackendImpl: Debug + Send + Sync {
         ))
     }
 
+    /// Returns optional localized guidance to show after creating a vault.
+    ///
+    /// # Returns
+    /// A notice to display after successful creation, or `None` if no notice is needed.
+    fn post_creation_notice(&self) -> Option<PostCreationNotice> {
+        None
+    }
+
     /// Returns the enum representation used for serialization and UI selection.
     fn kind(&self) -> Backend;
 
@@ -145,5 +162,17 @@ pub mod serde_backend {
         D: Deserializer<'de>,
     {
         Backend::deserialize(deserializer).map(Into::into)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::BackendImpl;
+    use crate::backend::{cryfs::CryFs, mock::Mock};
+
+    #[test]
+    fn backends_without_post_creation_guidance_return_none() {
+        assert!(CryFs::default().post_creation_notice().is_none());
+        assert!(Mock::default().post_creation_notice().is_none());
     }
 }

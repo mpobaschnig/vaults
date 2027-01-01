@@ -18,12 +18,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use crate::backend::BackendError;
-use crate::backend::backend_impl::BackendImpl;
+use crate::backend::backend_impl::{BackendImpl, PostCreationNotice};
 use crate::backend::cryfs::CryFs;
 use crate::config::APP_ID;
 use crate::ui::pages::*;
 use crate::ui::window::glib::GString;
-use crate::ui::{AddNewVaultWindow, ImportVaultDialog, MissingLibsWindow};
+use crate::ui::{
+    AddNewVaultWindow, ImportVaultDialog, MissingLibsWindow, PostCreationNoticeWindow,
+};
 use crate::{application::VApplication, user_config_manager::UserConfigManager, vault::*};
 
 use adw::prelude::AdwDialogExt;
@@ -44,6 +46,21 @@ pub enum View {
     Search,
     Start,
     Vaults,
+}
+
+enum CreationMessage {
+    Finished(Option<PostCreationNotice>),
+    Error(BackendError),
+}
+
+fn creation_message(
+    result: Result<(), BackendError>,
+    backend: &dyn BackendImpl,
+) -> CreationMessage {
+    match result {
+        Ok(()) => CreationMessage::Finished(backend.post_creation_notice()),
+        Err(error) => CreationMessage::Error(error),
+    }
 }
 
 mod imp {
@@ -84,6 +101,8 @@ mod imp {
 
         pub search_results: RefCell<u32>,
 
+        pub post_creation_notice_dialog: RefCell<Option<PostCreationNoticeWindow>>,
+
         #[property(name = "is-selected", default = false, get = |_| { *self.is_selected.borrow() }, set
         )]
         pub is_selected: RefCell<bool>,
@@ -111,6 +130,7 @@ mod imp {
                 list_store: ListStore::new::<gtk::Widget>(),
                 search_list_store: ListStore::new::<gtk::Widget>(),
                 search_results: RefCell::new(0),
+                post_creation_notice_dialog: RefCell::new(None),
                 add_menu_button: TemplateChild::default(),
                 select_toggle_button: TemplateChild::default(),
                 remove_button: TemplateChild::default(),
@@ -581,11 +601,6 @@ impl ApplicationWindow {
                     let vault = dialog.get_vault();
                     let password = dialog.get_password();
 
-                    enum Message {
-                        Finished,
-                        Error(BackendError),
-                    }
-
                     let (sender, receiver) = async_channel::unbounded();
                     let vault_config = vault.config().clone();
                     let vault_name = vault.name().to_string();
@@ -596,12 +611,13 @@ impl ApplicationWindow {
                         async move {
                             while let Ok(message) = receiver.recv().await {
                                 match message {
-                                    Message::Finished => {
+                                    CreationMessage::Finished(notice) => {
                                         UserConfigManager::instance().add_vault(vault.clone());
                                         obj.refresh_model();
                                         obj.set_view(View::Vaults);
+                                        obj.present_post_creation_notice(notice);
                                     }
-                                    Message::Error(e) => {
+                                    CreationMessage::Error(e) => {
                                         log::error!("Could not init vault: {}", e);
                                         let vault_name = vault_name.clone();
                                         glib::MainContext::default().spawn_local(async move {
@@ -627,18 +643,15 @@ impl ApplicationWindow {
                     ));
 
                     std::thread::spawn(move || {
-                        match vault_config.backend.init(&vault_config, &password) {
-                            Ok(_) => gio::spawn_blocking(move || {
-                                sender
-                                    .send_blocking(Message::Finished)
-                                    .expect("Channel needs to be open");
-                            }),
-                            Err(e) => gio::spawn_blocking(move || {
-                                sender
-                                    .send_blocking(Message::Error(e))
-                                    .expect("Channel needs to be open");
-                            }),
-                        }
+                        let message = creation_message(
+                            vault_config.backend.init(&vault_config, &password),
+                            vault_config.backend.as_ref(),
+                        );
+                        gio::spawn_blocking(move || {
+                            sender
+                                .send_blocking(message)
+                                .expect("Channel needs to be open");
+                        });
                     });
 
                     AdwDialogExt::close(&dialog);
@@ -700,6 +713,20 @@ impl ApplicationWindow {
             .clone();
 
         AdwDialogExt::present(&dialog, Some(&window));
+    }
+
+    fn present_post_creation_notice(&self, notice: Option<PostCreationNotice>) {
+        let Some(notice) = notice else {
+            return;
+        };
+        if !self.imp().settings.boolean("show-post-creation-notice") {
+            return;
+        }
+        let dialog = PostCreationNoticeWindow::new(notice);
+        self.imp()
+            .post_creation_notice_dialog
+            .replace(Some(dialog.clone()));
+        AdwDialogExt::present(&dialog, Some(self));
     }
 
     pub fn refresh_clicked(&self) {
@@ -847,5 +874,87 @@ mod tests {
             0,
             "search results should be 0 initially"
         );
+    }
+
+    #[gtk::test]
+    fn test_post_creation_notice_is_presented_after_success() {
+        test_utils::init_gtk();
+        let settings = gio::Settings::new(APP_ID);
+        let previous_value = settings.boolean("show-post-creation-notice");
+        settings
+            .set_boolean("show-post-creation-notice", true)
+            .expect("setting should be writable");
+        let app = create_test_app();
+        app.register(None::<&gio::Cancellable>)
+            .expect("application should register before presenting windows");
+        let window = create_test_window(&app);
+        window.present();
+        let message = creation_message(Ok(()), &crate::backend::gocryptfs::Gocryptfs::default());
+
+        let CreationMessage::Finished(Some(notice)) = message else {
+            panic!("successful gocryptfs initialization should include a notice");
+        };
+        window.present_post_creation_notice(Some(notice));
+        let retained_dialog = window.imp().post_creation_notice_dialog.borrow();
+        assert!(
+            retained_dialog
+                .as_ref()
+                .is_some_and(|dialog| dialog.is_visible())
+        );
+        settings
+            .set_boolean("show-post-creation-notice", previous_value)
+            .expect("setting should be restorable");
+    }
+
+    #[gtk::test]
+    fn test_post_creation_notice_is_not_presented_when_backend_has_none() {
+        test_utils::init_gtk();
+        let app = create_test_app();
+        let window = create_test_window(&app);
+        let message = creation_message(Ok(()), &CryFs::default());
+
+        let CreationMessage::Finished(notice) = message else {
+            panic!("successful CryFS initialization should finish");
+        };
+
+        window.present_post_creation_notice(notice);
+        assert!(window.imp().post_creation_notice_dialog.borrow().is_none());
+    }
+
+    #[gtk::test]
+    fn test_failed_initialization_does_not_present_notice() {
+        test_utils::init_gtk();
+        let app = create_test_app();
+        let window = create_test_window(&app);
+        let message = creation_message(
+            Err(BackendError::ToUser("initialization failed".to_string())),
+            &crate::backend::gocryptfs::Gocryptfs::default(),
+        );
+
+        assert!(matches!(message, CreationMessage::Error(_)));
+        window.present_post_creation_notice(None);
+        assert!(window.imp().post_creation_notice_dialog.borrow().is_none());
+    }
+
+    #[gtk::test]
+    fn test_post_creation_notice_is_suppressed_after_opt_out() {
+        test_utils::init_gtk();
+        let settings = gio::Settings::new(APP_ID);
+        let previous_value = settings.boolean("show-post-creation-notice");
+        settings
+            .set_boolean("show-post-creation-notice", false)
+            .expect("setting should be writable");
+        let app = create_test_app();
+        let window = create_test_window(&app);
+
+        window.present_post_creation_notice(Some(PostCreationNotice {
+            title: "Notice title".to_string(),
+            body: "Notice body".to_string(),
+        }));
+        assert!(window.imp().post_creation_notice_dialog.borrow().is_none());
+
+        settings
+            .set_boolean("show-post-creation-notice", previous_value)
+            .expect("setting should be restorable");
     }
 }

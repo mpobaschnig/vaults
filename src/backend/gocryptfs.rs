@@ -18,7 +18,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::BackendError;
-use super::backend_impl::BackendImpl;
+use super::backend_impl::{BackendImpl, PostCreationNotice};
 use crate::backend::{Backend, create_directories, host_command};
 use crate::config::APP_ID;
 use crate::global_config_manager::GlobalConfigManager;
@@ -71,6 +71,15 @@ impl BackendImpl for Gocryptfs {
 
     fn name(&self) -> String {
         String::from("gocryptfs")
+    }
+
+    fn post_creation_notice(&self) -> Option<PostCreationNotice> {
+        Some(PostCreationNotice {
+            title: gettext("Back up your gocryptfs vault"),
+            body: gettext(
+                "Back up gocryptfs.conf and keep the master key in a safe place. If gocryptfs.conf is lost or damaged, you may lose access to your vault.",
+            ),
+        })
     }
 
     fn kind(&self) -> Backend {
@@ -383,5 +392,21 @@ fn umount_ret_status_to_err(status: Option<i32>) -> BackendError {
         }
     } else {
         BackendError::Generic
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BackendImpl, Gocryptfs};
+
+    #[test]
+    fn post_creation_notice_explains_what_to_back_up() {
+        let notice = Gocryptfs::default()
+            .post_creation_notice()
+            .expect("gocryptfs should provide post-creation guidance");
+
+        assert!(notice.title.contains("gocryptfs"));
+        assert!(notice.body.contains("gocryptfs.conf"));
+        assert!(notice.body.contains("master key"));
     }
 }
